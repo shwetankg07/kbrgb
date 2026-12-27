@@ -17,7 +17,7 @@ Userspace control for the 4-zone keyboard RGB on 2025-era Acer Predator and
 Nitro laptops, where the lighting moved to an ENE KB5130 chip on i2c-HID and
 the usual Acer WMI tools silently do nothing.
 
-One Python file, no dependencies, no kernel module: 29 software effects, the
+One Python file, no dependencies, no kernel module: 38 software effects, the
 EC's own builtin effects, per-zone static colors, a preset picker, theme sync
 and boot restore.
 
