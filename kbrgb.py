@@ -649,7 +649,9 @@ def _cpu_temp(st):
     now = time.monotonic()
     if now - st.get("t_read", 0) > 2.0:
         st["t_read"] = now
-        best = None
+        cpu_sensors = {"coretemp", "k10temp", "zenpower"}
+        cpu_temp = None
+        fallback_temp = None
         for hw in glob.glob("/sys/class/hwmon/hwmon*"):
             try:
                 name = open(hw + "/name").read().strip()
@@ -657,11 +659,14 @@ def _cpu_temp(st):
                          for f in glob.glob(hw + "/temp*_input")]
                 if not temps:
                     continue
-                if name == "coretemp" or best is None:
-                    best = max(temps)
+                reading = max(temps)
+                if name in cpu_sensors:
+                    cpu_temp = reading if cpu_temp is None else max(cpu_temp, reading)
+                elif fallback_temp is None:
+                    fallback_temp = reading
             except (OSError, ValueError):
                 continue
-        st["temp"] = best if best is not None else 60.0
+        st["temp"] = cpu_temp if cpu_temp is not None else (fallback_temp if fallback_temp is not None else 60.0)
     return st["temp"]
 
 
