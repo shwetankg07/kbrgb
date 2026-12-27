@@ -5,7 +5,7 @@ Predator and Nitro models that moved their keyboard lighting to an ENE KB5130
 chip (`ENEK5130` on i2c-HID). Built on a Predator Helios Neo 16S AI (PHN16S-71),
 confirmed on other machines since, see [supported hardware](#supported-hardware).
 
-One Python file, no dependencies, no kernel module. 29 software effects, the
+One Python file, no dependencies, no kernel module. 38 software effects, the
 EC's own builtin effects, per-zone static colors, a preset picker, theme sync
 and boot restore. Coexists fine with
 [Linuwu-Sense](https://github.com/0x7375646F/Linuwu-Sense) fan control.
