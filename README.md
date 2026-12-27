@@ -155,6 +155,11 @@ Other commands you'll actually use:
 - `kbrgb restore` replays the last setting. The controller forgets on power
   off, so wire this into a boot hook (examples for omarchy and plain systemd
   are in `examples/`)
+- `kbrgb logo RRGGBB|off|theme|native <name> [C]` sets the lid logo without
+  touching the keyboard or its running effect. The setting is saved separately;
+  `restore`, `pause` and `lid` cover it once you have set it, `off` does not.
+  Experimental: which target ID is the logo is not confirmed yet, see
+  [PROTOCOL.md](https://github.com/shwetankg07/kbrgb/blob/main/PROTOCOL.md)
 - `kbrgb pause` goes dark but keeps the saved setting, so `kbrgb restore`
   brings it back
 - `kbrgb lid` pauses, waits for the lid to open, then restores. Without it the

@@ -21,7 +21,7 @@ models very welcome — open an issue.
 | Offset | Value | Meaning |
 |---|---|---|
 | 0 | `0xa4` | report ID |
-| 1 | `0x21` | command: lighting |
+| 1 | `0x21` | **target ID**, `0x21` = keyboard (see [targets](#targets-byte-1)) |
 | 2 | mode | **effect selector** — `0x02` = static; see the native effects table below |
 | 3 | `0..100` | **brightness percent** (see finding 1) |
 | 4 | speed | effect speed for dynamic modes (`0..10` tested); ignored for static |
@@ -38,6 +38,27 @@ on [DAMX PR #213](https://github.com/PXDiv/Div-Acer-Manager-Max/pull/213):
 byte 2 selects the effect (`0x02` just means "static"), byte 4 is the speed,
 byte 5 is a direction field. The native effects section below is documented
 here with his permission.
+
+## Targets (byte 1)
+
+Byte 1 was documented here as "command: lighting". It is a target ID: it
+selects which light the report drives. `GET_FEATURE` on report `0xA1` lists
+the targets the chip has. Measured on the PHN16S-71:
+
+```
+a1 03 65 21 83        # report ID, count = 3, then the three target IDs
+```
+
+| target | role |
+|---|---|
+| `0x21` | keyboard |
+| `0x65` | **unconfirmed** |
+| `0x83` | **unconfirmed** |
+
+One of `0x65` and `0x83` is expected to be the lid logo, but nobody has
+confirmed which. `kbrgb logo` currently sends to `0x83` (the `LOGO` constant
+in `kbrgb.py`). It also assumes that the packet layout above and mask `0x0f`
+work for the logo, which is unconfirmed too.
 
 ## EC-native effects (mode byte)
 
