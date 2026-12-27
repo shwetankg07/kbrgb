@@ -1216,7 +1216,7 @@ def main():
         except OSError:
             die("nothing saved to restore")
 
-    brightness, period = 100, None
+    brightness_override, period = None, None
     for flag in ("-b", "-s"):
         while flag in args:  # last occurrence wins (preset + user override)
             i = args.index(flag)
@@ -1225,11 +1225,12 @@ def main():
             except (IndexError, ValueError):
                 die(f"{flag} needs a number")
             if flag == "-b":
-                brightness = int(val)
+                brightness_override = int(val)
             else:
                 period = val
             del args[i:i + 2]
 
+    brightness = 100 if brightness_override is None else brightness_override
     reverse = False
     while "-r" in args:
         args.remove("-r")
@@ -1342,7 +1343,7 @@ def main():
         if pargs is None:
             die("give colors, 'theme', an effect, a preset name, or 'off' "
                 "(see --help)")
-        extra = (["-b", str(brightness)] if brightness != 100 else []) \
+        extra = (["-b", str(brightness)] if brightness_override is not None else []) \
             + (["-s", str(period)] if period else []) \
             + (["-r"] if reverse else [])
         sys.argv = [sys.argv[0]] + pargs + extra
