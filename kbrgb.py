@@ -17,7 +17,7 @@ Usage:
 Lid logo (own saved setting; a running keyboard effect keeps going):
   kbrgb logo RRGGBB             one static color
   kbrgb logo theme              first color of the current omarchy theme
-  kbrgb logo off                logo dark ("kbrgb off" is keyboard only)
+  kbrgb logo off                logo dark (off, pause and lid: keyboard only)
   kbrgb logo native breathe     fades by itself (the chip picks the color)
   kbrgb logo native neon        cycles through the colors by itself
 
@@ -1465,11 +1465,6 @@ def main():
     write_packets(packets, tries, target)
     if args != ["pause"]:      # pause leaves the saved setting for restore
         save()
-    elif os.path.exists(LOGO_STATE):       # never set: leave the logo alone
-        try:
-            write_packets(packets, tries, LOGO)
-        except (OSError, SystemExit) as e:     # 'lid' must still get to restore
-            print(f"kbrgb: logo not paused: {e}", file=sys.stderr)
 
 
 if __name__ == "__main__":

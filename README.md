@@ -157,9 +157,10 @@ Other commands you'll actually use:
   are in `examples/`)
 - `kbrgb logo RRGGBB|off|theme` sets the lid logo, `kbrgb logo native
   breathe|neon` animates it (the chip picks those colors). The keyboard and its
-  running effect are left alone. The setting is saved separately; `restore`,
-  `pause` and `lid` cover it once you have set it, `off` does not. Needs a
-  controller that lists a logo, kbrgb checks before writing
+  running effect are left alone. The setting is saved separately and
+  `restore` brings it back. `off`, `pause` and `lid` are keyboard only, so the
+  logo stays lit with the lid closed. Needs a controller that lists a logo,
+  kbrgb checks before writing
 - `kbrgb pause` goes dark but keeps the saved setting, so `kbrgb restore`
   brings it back
 - `kbrgb lid` pauses, waits for the lid to open, then restores. Without it the
