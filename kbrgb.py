@@ -1203,7 +1203,7 @@ def cmd_probe():
 
 # ---------------------------------------------------------------- main
 
-def main():
+def main(_seen_presets=None):
     args = sys.argv[1:]
     if args and args[0] in ("-V", "--version"):
         print(f"kbrgb {__version__}")
@@ -1224,6 +1224,8 @@ def main():
                 val = float(args[i + 1])
             except (IndexError, ValueError):
                 die(f"{flag} needs a number")
+            if not math.isfinite(val):
+                die(f"{flag} needs a finite number")
             if flag == "-b":
                 brightness = int(val)
             else:
@@ -1338,15 +1340,21 @@ def main():
         colors = [parse_hex(a) for a in args]
     else:
         # not a color or effect: try it as a preset name ("thunderstorm")
-        pargs = preset_args(" ".join(args))
+        preset_name = " ".join(args)
+        seen = set() if _seen_presets is None else _seen_presets
+        key = preset_name.casefold()
+        if key in seen:
+            die(f"preset loop detected involving {preset_name!r}")
+        pargs = preset_args(preset_name)
         if pargs is None:
             die("give colors, 'theme', an effect, a preset name, or 'off' "
                 "(see --help)")
+        seen.add(key)
         extra = (["-b", str(brightness)] if brightness != 100 else []) \
             + (["-s", str(period)] if period else []) \
             + (["-r"] if reverse else [])
         sys.argv = [sys.argv[0]] + pargs + extra
-        return main()
+        return main(_seen_presets=seen)
 
     stop_fx()
     bri = max(1, min(100, brightness))
