@@ -9,6 +9,8 @@ Usage:
   kbrgb C1 C2 C3 C4             one static color per zone (left to right)
   kbrgb theme                   paint zones from the current omarchy theme
   kbrgb off                     all zones dark (also stops any effect)
+  kbrgb pause                   dark, but "restore" brings the setting back
+  kbrgb lid                     dark until the lid opens (bind to lid close)
   kbrgb restore                 reapply last setting (controller forgets on power-off)
   kbrgb <preset name>           run a preset from presets.conf (case insensitive)
 
@@ -123,6 +125,7 @@ KERNEL=="hidraw*", SUBSYSTEMS=="hid", ATTRS{modalias}=="hid:b0018g*v00000CF2p000
 THEME = os.path.expanduser("~/.config/omarchy/current/theme")
 STATE = os.path.expanduser("~/.local/state/kbrgb/last")
 PIDFILE = os.path.expanduser("~/.local/state/kbrgb/fx.pid")
+LID = "/proc/acpi/button/lid/*/state"
 
 # effect: (default period sec, max color args, frame interval sec)
 EFFECTS = {
@@ -346,6 +349,22 @@ def cmd_install_udev(args):
 def send(fd, mask, r, g, b, bri=100, mode=0x02, speed=0, direction=0):
     pkt = bytearray([0xA4, 0x21, mode, bri, speed, direction, r, g, b, mask, 0])
     fcntl.ioctl(fd, HIDIOCSFEATURE_11, pkt)
+
+
+def write_packets(packets, tries=1):
+    """Open the controller and send (args, kwargs) packets. 'restore' runs
+    right after resume, when the i2c bus may not answer yet, so it asks for
+    several tries; everything else fails on the first error."""
+    for left in reversed(range(tries)):
+        try:
+            with open_dev() as f:
+                for args, kw in packets:
+                    send(f.fileno(), *args, **kw)
+            return
+        except (OSError, SystemExit):      # open_dev() exits via die()
+            if not left:
+                raise
+            time.sleep(0.5)
 
 
 def parse_hex(s):
@@ -1084,6 +1103,28 @@ def preset_args(name):
     return None
 
 
+def cmd_lid():
+    """Dark while the lid is closed, then restore. Polls the lid (frozen, so
+    free, during suspend) instead of trusting a lid-open event: compositors
+    can miss it, e.g. when the NVIDIA driver switches VT around suspend."""
+    def closed():
+        return any("closed" in open(p).read() for p in glob.glob(LID))
+
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    # one waiter at a time: a wake with the lid still shut sends a second
+    # lid-close event, and two restores would leave two effect daemons
+    with open(os.path.join(os.path.dirname(STATE), "lid.lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not closed():
+            return
+        sys.argv[1:] = ["pause"]
+        main()
+        while closed():
+            time.sleep(0.5)
+    sys.argv[1:] = ["restore"]     # lock is released: the daemon must not hold it
+    main()
+
+
 def cmd_status():
     path = find_dev()
     print(f"device:  {path or 'NOT FOUND'}")
@@ -1210,6 +1251,7 @@ def main():
         return
 
     restoring = args == ["restore"]
+    tries = 10 if restoring else 1
     if restoring:
         try:
             args = open(STATE).read().split()
@@ -1244,6 +1286,9 @@ def main():
         return
     if args == ["status"]:
         cmd_status()
+        return
+    if args == ["lid"]:
+        cmd_lid()
         return
     if args[0] == "install-udev":
         cmd_install_udev(args[1:])
@@ -1286,9 +1331,9 @@ def main():
         if not 0 <= speed <= 10:
             die("for native effects -s is the EC speed byte, 0-10")
         stop_fx()
-        with open_dev() as f:
-            send(f.fileno(), ZONE_ALL, *color, max(1, min(100, brightness)),
-                 mode=mode, speed=speed, direction=2 if reverse else 1)
+        write_packets([((ZONE_ALL, *color, max(1, min(100, brightness))),
+                        dict(mode=mode, speed=speed,
+                             direction=2 if reverse else 1))], tries)
         save()
         return
 
@@ -1327,7 +1372,7 @@ def main():
         return  # unreachable (daemon loops)
 
     # --- static modes ---
-    if args == ["off"]:
+    if args in (["off"], ["pause"]):
         colors = [(0, 0, 0)] * 4
         brightness = 1
     elif args == ["theme"]:
@@ -1350,13 +1395,13 @@ def main():
 
     stop_fx()
     bri = max(1, min(100, brightness))
-    with open_dev() as f:
-        if colors.count(colors[0]) == 4:
-            send(f.fileno(), ZONE_ALL, *colors[0], bri)
-        else:
-            for mask, (r, g, b) in zip(ZONES, colors):
-                send(f.fileno(), mask, r, g, b, bri)
-    save()
+    if colors.count(colors[0]) == 4:
+        packets = [((ZONE_ALL, *colors[0], bri), {})]
+    else:
+        packets = [((mask, *c, bri), {}) for mask, c in zip(ZONES, colors)]
+    write_packets(packets, tries)
+    if args != ["pause"]:      # pause leaves the saved setting for restore
+        save()
 
 
 if __name__ == "__main__":
