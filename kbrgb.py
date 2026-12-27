@@ -9,8 +9,17 @@ Usage:
   kbrgb C1 C2 C3 C4             one static color per zone (left to right)
   kbrgb theme                   paint zones from the current omarchy theme
   kbrgb off                     all zones dark (also stops any effect)
+  kbrgb pause                   dark, but "restore" brings the setting back
+  kbrgb lid                     dark until the lid opens (bind to lid close)
   kbrgb restore                 reapply last setting (controller forgets on power-off)
   kbrgb <preset name>           run a preset from presets.conf (case insensitive)
+
+Lid logo (own saved setting; a running keyboard effect keeps going):
+  kbrgb logo RRGGBB             one static color
+  kbrgb logo theme              first color of the current omarchy theme
+  kbrgb logo off                logo dark (off, pause and lid: keyboard only)
+  kbrgb logo native breathe     fades by itself (the chip picks the color)
+  kbrgb logo native neon        cycles through the colors by itself
 
 Effects (animated, run until replaced):
   kbrgb breathe [C]             breathing fade in/out
@@ -89,9 +98,15 @@ __version__ = "0.2.1"
 # - mask 0x0f writes all four zones at once and works fine; an earlier
 #   "0x0f is broken" claim was a test artifact (packet sent at brightness
 #   15 before the 0-100 range was understood)
-# packet: a4 21 mode bright speed dir R G B mask 00 (mode 0x02 = static;
+# packet: a4 target mode bright speed dir R G B mask 00 (mode 0x02 = static;
 # native-effect mode bytes below, discovered in DAMX PR #213)
 HIDIOCSFEATURE_11 = 0xC00B4806
+HIDIOCSFEATURE_2 = 0xC0024806
+HIDIOCGFEATURE_5 = 0xC0054807
+# targets. 0x65, the mode button LED, is left alone on purpose: an animation
+# sent to it is the suspect in an i2c bus hang that took a reboot to clear
+KEYBOARD = 0x21
+LOGO = 0x83
 ZONES = [0x01, 0x02, 0x04, 0x08]
 ZONE_ALL = 0x0F
 
@@ -122,7 +137,9 @@ KERNEL=="hidraw*", SUBSYSTEMS=="hid", ATTRS{modalias}=="hid:b0018g*v00000CF2p000
 
 THEME = os.path.expanduser("~/.config/omarchy/current/theme")
 STATE = os.path.expanduser("~/.local/state/kbrgb/last")
+LOGO_STATE = os.path.expanduser("~/.local/state/kbrgb/logo")
 PIDFILE = os.path.expanduser("~/.local/state/kbrgb/fx.pid")
+LID = "/proc/acpi/button/lid/*/state"
 
 # effect: (default period sec, max color args, frame interval sec)
 EFFECTS = {
@@ -343,9 +360,45 @@ def cmd_install_udev(args):
     print("if the keyboard still needs sudo, replug it or reboot once.")
 
 
-def send(fd, mask, r, g, b, bri=100, mode=0x02, speed=0, direction=0):
-    pkt = bytearray([0xA4, 0x21, mode, bri, speed, direction, r, g, b, mask, 0])
+def send(fd, mask, r, g, b, bri=100, mode=0x02, speed=0, direction=0,
+         target=KEYBOARD):
+    if target == LOGO:       # a single LED; "direction" is 1 static, 2 effect
+        mask, direction = 0x01, 1 if mode == 0x02 else 2
+    pkt = bytearray([0xA4, target, mode, bri, speed, direction, r, g, b, mask, 0])
     fcntl.ioctl(fd, HIDIOCSFEATURE_11, pkt)
+
+
+def select(fd, target):
+    """Point the chip at a target. The keyboard works without this, so leave
+    it on the keyboard: a running effect daemon never selects."""
+    if target != KEYBOARD:
+        ids = bytearray([0xA1, 0, 0, 0, 0])          # report, count, 3 ids
+        fcntl.ioctl(fd, HIDIOCGFEATURE_5, ids)
+        if target not in ids[2:]:
+            die("this controller has no lid logo")
+    fcntl.ioctl(fd, HIDIOCSFEATURE_2, bytearray([0xA2, target]))
+
+
+def write_packets(packets, tries=1, target=KEYBOARD):
+    """Open the controller and send (args, kwargs) packets. 'restore' runs
+    right after resume, when the i2c bus may not answer yet, so it asks for
+    several tries; everything else fails on the first error."""
+    for left in reversed(range(tries)):
+        try:
+            with open_dev() as f:
+                if target != KEYBOARD:
+                    select(f.fileno(), target)
+                try:
+                    for args, kw in packets:
+                        send(f.fileno(), *args, target=target, **kw)
+                finally:
+                    if target != KEYBOARD:
+                        select(f.fileno(), KEYBOARD)
+            return
+        except (OSError, SystemExit):      # open_dev() exits via die()
+            if not left:
+                raise
+            time.sleep(0.5)
 
 
 def parse_hex(s):
@@ -1084,13 +1137,36 @@ def preset_args(name):
     return None
 
 
+def cmd_lid():
+    """Dark while the lid is closed, then restore. Polls the lid (frozen, so
+    free, during suspend) instead of trusting a lid-open event: compositors
+    can miss it, e.g. when the NVIDIA driver switches VT around suspend."""
+    def closed():
+        return any("closed" in open(p).read() for p in glob.glob(LID))
+
+    os.makedirs(os.path.dirname(STATE), exist_ok=True)
+    # one waiter at a time: a wake with the lid still shut sends a second
+    # lid-close event, and two restores would leave two effect daemons
+    with open(os.path.join(os.path.dirname(STATE), "lid.lock"), "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        if not closed():
+            return
+        sys.argv[1:] = ["pause"]
+        main()
+        while closed():
+            time.sleep(0.5)
+    sys.argv[1:] = ["restore"]     # lock is released: the daemon must not hold it
+    main()
+
+
 def cmd_status():
     path = find_dev()
     print(f"device:  {path or 'NOT FOUND'}")
-    try:
-        print(f"saved:   {open(STATE).read()}")
-    except OSError:
-        print("saved:   (nothing)")
+    for label, state in (("saved:", STATE), ("logo:", LOGO_STATE)):
+        try:
+            print(f"{label:8} {open(state).read()}")
+        except OSError:
+            print(f"{label:8} (nothing)")
     try:
         pid = int(open(PIDFILE).read())
         alive = os.path.exists(f"/proc/{pid}")
@@ -1209,10 +1285,22 @@ def main():
         print(f"kbrgb {__version__}")
         return
 
-    restoring = args == ["restore"]
+    if args == ["restore"] and os.path.exists(LOGO_STATE):
+        # logo first: a saved keyboard effect daemonizes and never returns
+        sys.argv[1:] = ["logo", "restore"]
+        if not os.path.exists(STATE):
+            return main()
+        try:
+            main()
+        except (Exception, SystemExit) as e:   # the keyboard still gets its turn
+            print(f"kbrgb: logo not restored: {e}", file=sys.stderr)
+
+    restoring = args in (["restore"], ["logo", "restore"])
+    tries = 10 if restoring else 1
     if restoring:
         try:
-            args = open(STATE).read().split()
+            state = LOGO_STATE if args[0] == "logo" else STATE
+            args = args[:-1] + open(state).read().split()   # keeps "logo"
         except OSError:
             die("nothing saved to restore")
 
@@ -1245,6 +1333,9 @@ def main():
     if args == ["status"]:
         cmd_status()
         return
+    if args == ["lid"]:
+        cmd_lid()
+        return
     if args[0] == "install-udev":
         cmd_install_udev(args[1:])
         return
@@ -1255,13 +1346,25 @@ def main():
         cmd_probe()
         return
 
+    # the logo is a second target on the same chip. Past this check it shares
+    # the code below. Only these effects: the others turn it off or stick
+    logo = args[0] == "logo"
+    if logo:
+        args = args[1:]
+        if not (args in (["off"], ["theme"], ["native", "breathe"],
+                         ["native", "neon"])
+                or len(args) == 1 and is_hexish(args[0])):
+            die("usage: kbrgb logo RRGGBB | off | theme | native breathe | "
+                "native neon")
+    target = LOGO if logo else KEYBOARD
+
     def save():
         if restoring:
             return
         os.makedirs(os.path.dirname(STATE), exist_ok=True)
         extra = (["-s", str(period)] if period else []) \
             + (["-r"] if reverse else [])
-        with open(STATE, "w") as st:
+        with open(LOGO_STATE if logo else STATE, "w") as st:
             st.write(" ".join(["-b", str(brightness)] + extra + args))
 
     # --- EC-native effects (single write, hardware animates) ---
@@ -1283,12 +1386,14 @@ def main():
         else:
             color = theme_or_default()[0] if uses_color else (255, 0, 0)
         speed = 5 if period is None else int(period)
-        if not 0 <= speed <= 10:
-            die("for native effects -s is the EC speed byte, 0-10")
-        stop_fx()
-        with open_dev() as f:
-            send(f.fileno(), ZONE_ALL, *color, max(1, min(100, brightness)),
-                 mode=mode, speed=speed, direction=2 if reverse else 1)
+        lo, hi = (1, 5) if logo else (0, 10)
+        if not lo <= speed <= hi:
+            die(f"for native effects -s is the EC speed byte, {lo}-{hi}")
+        if not logo:
+            stop_fx()
+        write_packets([((ZONE_ALL, *color, max(1, min(100, brightness))),
+                        dict(mode=mode, speed=speed,
+                             direction=2 if reverse else 1))], tries, target)
         save()
         return
 
@@ -1327,11 +1432,13 @@ def main():
         return  # unreachable (daemon loops)
 
     # --- static modes ---
-    if args == ["off"]:
+    if args in (["off"], ["pause"]):
         colors = [(0, 0, 0)] * 4
         brightness = 1
     elif args == ["theme"]:
         colors = theme_colors()
+        if logo:
+            colors = colors[:1] * 4
     elif len(args) == 1 and is_hexish(args[0]):
         colors = [parse_hex(args[0])] * 4
     elif len(args) == 4 and all(is_hexish(a) for a in args):
@@ -1348,15 +1455,16 @@ def main():
         sys.argv = [sys.argv[0]] + pargs + extra
         return main()
 
-    stop_fx()
+    if not logo:
+        stop_fx()
     bri = max(1, min(100, brightness))
-    with open_dev() as f:
-        if colors.count(colors[0]) == 4:
-            send(f.fileno(), ZONE_ALL, *colors[0], bri)
-        else:
-            for mask, (r, g, b) in zip(ZONES, colors):
-                send(f.fileno(), mask, r, g, b, bri)
-    save()
+    if colors.count(colors[0]) == 4:
+        packets = [((ZONE_ALL, *colors[0], bri), {})]
+    else:
+        packets = [((mask, *c, bri), {}) for mask, c in zip(ZONES, colors)]
+    write_packets(packets, tries, target)
+    if args != ["pause"]:      # pause leaves the saved setting for restore
+        save()
 
 
 if __name__ == "__main__":
