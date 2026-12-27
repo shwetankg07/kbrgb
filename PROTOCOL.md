@@ -30,7 +30,7 @@ models very welcome — open an issue.
 | 7 | G | green 0–255 |
 | 8 | B | blue 0–255 |
 | 9 | mask | zone select: `0x01` `0x02` `0x04` `0x08`, `0x0f` = all (see finding 2) |
-| 10 | `0x00` | unknown |
+| 10 | `0x00` | high byte of the zone mask (the HID descriptor declares it as 16 bit) |
 
 Bytes 2/4/5 were documented here as "unknown, constant" until
 [abduvaliy-engineer](https://github.com/abduvaliy-engineer) mapped them while working
@@ -49,16 +49,45 @@ the targets the chip has. Measured on the PHN16S-71:
 a1 03 65 21 83        # report ID, count = 3, then the three target IDs
 ```
 
-| target | role |
+| target | light |
 |---|---|
-| `0x21` | keyboard |
-| `0x65` | **unconfirmed** |
-| `0x83` | **unconfirmed** |
+| `0x21` | keyboard, 4 zones |
+| `0x83` | lid logo, one LED |
+| `0x65` | mode button, one LED. kbrgb never writes to it, see below |
 
-One of `0x65` and `0x83` is expected to be the lid logo, but nobody has
-confirmed which. `kbrgb logo` currently sends to `0x83` (the `LOGO` constant
-in `kbrgb.py`). It also assumes that the packet layout above and mask `0x0f`
-work for the logo, which is unconfirmed too.
+Not every ENEK5130 laptop has all three, so check the list before writing.
+The roles come from other projects that confirmed them by eye:
+[Archer](https://github.com/otectus/Archer/blob/HEAD/docs/ENE_PROTOCOL.md)
+(PHN16S-71),
+[predator-sense PR #21](https://github.com/cleyton1986/predator-sense/pull/21)
+(PHN16-73) and
+[Nitro16S-AI-RGB-Keyboard](https://github.com/ArnarValur/Nitro16S-AI-RGB-Keyboard)
+(AN16S-61).
+
+### Lid logo (`0x83`)
+
+```
+a2 83                               # select the logo
+a4 83 02 64 00 01 RR GG BB 01 00    # static color
+a2 21                               # select the keyboard again
+```
+
+- Same layout as the keyboard, but the zone mask is `0x01` and byte 5 is `1`
+  for static, `2` for effects.
+- Sources disagree on whether the `a2` select is required. The keyboard works
+  without it. kbrgb selects the logo, writes, and selects the keyboard again,
+  which is right either way.
+- Use only modes `0x02` static, `0x04` breathing and `0x05` neon. The RGB bytes
+  count only for static. Archer saw `0x04` as a fixed red, others as breathing.
+- Mode `0x06` leaves the logo stuck on one color, and other modes turn it off.
+- Speed is `1..5` here, not `0..10`.
+
+### Mode button (`0x65`)
+
+Left alone on purpose. On an AN16S-61 the i2c bus hung after an animation was
+sent to it, and only a reboot brought the controller back
+([predator-sense#31](https://github.com/cleyton1986/predator-sense/issues/31)).
+The cause was never pinned down.
 
 ## EC-native effects (mode byte)
 
@@ -160,6 +189,6 @@ A `0x02` static write cleanly reclaims control from any native effect
   bounces both ways, so a reversed run looks identical to a normal one.
   No other effect has a visible direction to test against.
 - **GET report**: reading feature report `0xa4` back (state query) untested.
-- Byte 10 semantics unknown; mode bytes above `0x0c` unprobed (deliberately).
+- Mode bytes above `0x0c` unprobed (deliberately).
 - Whether the 0–100 brightness and `0x0f` behavior are common to all
   ENEK5130 firmwares or specific to this revision — **needs testers**.

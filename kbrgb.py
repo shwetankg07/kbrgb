@@ -18,7 +18,8 @@ Lid logo (own saved setting; a running keyboard effect keeps going):
   kbrgb logo RRGGBB             one static color
   kbrgb logo theme              first color of the current omarchy theme
   kbrgb logo off                logo dark ("kbrgb off" is keyboard only)
-  kbrgb logo native <name> [C]  EC-native effect, same names as below
+  kbrgb logo native breathe     fades by itself (the chip picks the color)
+  kbrgb logo native neon        cycles through the colors by itself
 
 Effects (animated, run until replaced):
   kbrgb breathe [C]             breathing fade in/out
@@ -100,8 +101,12 @@ __version__ = "0.2.1"
 # packet: a4 target mode bright speed dir R G B mask 00 (mode 0x02 = static;
 # native-effect mode bytes below, discovered in DAMX PR #213)
 HIDIOCSFEATURE_11 = 0xC00B4806
+HIDIOCSFEATURE_2 = 0xC0024806
+HIDIOCGFEATURE_5 = 0xC0054807
+# targets. 0x65, the mode button LED, is left alone on purpose: an animation
+# sent to it is the suspect in an i2c bus hang that took a reboot to clear
 KEYBOARD = 0x21
-LOGO = 0x83       # UNCONFIRMED: the chip also lists 0x65, see PROTOCOL.md
+LOGO = 0x83
 ZONES = [0x01, 0x02, 0x04, 0x08]
 ZONE_ALL = 0x0F
 
@@ -357,8 +362,21 @@ def cmd_install_udev(args):
 
 def send(fd, mask, r, g, b, bri=100, mode=0x02, speed=0, direction=0,
          target=KEYBOARD):
+    if target == LOGO:       # a single LED; "direction" is 1 static, 2 effect
+        mask, direction = 0x01, 1 if mode == 0x02 else 2
     pkt = bytearray([0xA4, target, mode, bri, speed, direction, r, g, b, mask, 0])
     fcntl.ioctl(fd, HIDIOCSFEATURE_11, pkt)
+
+
+def select(fd, target):
+    """Point the chip at a target. The keyboard works without this, so leave
+    it on the keyboard: a running effect daemon never selects."""
+    if target != KEYBOARD:
+        ids = bytearray([0xA1, 0, 0, 0, 0])          # report, count, 3 ids
+        fcntl.ioctl(fd, HIDIOCGFEATURE_5, ids)
+        if target not in ids[2:]:
+            die("this controller has no lid logo")
+    fcntl.ioctl(fd, HIDIOCSFEATURE_2, bytearray([0xA2, target]))
 
 
 def write_packets(packets, tries=1, target=KEYBOARD):
@@ -368,8 +386,14 @@ def write_packets(packets, tries=1, target=KEYBOARD):
     for left in reversed(range(tries)):
         try:
             with open_dev() as f:
-                for args, kw in packets:
-                    send(f.fileno(), *args, target=target, **kw)
+                if target != KEYBOARD:
+                    select(f.fileno(), target)
+                try:
+                    for args, kw in packets:
+                        send(f.fileno(), *args, target=target, **kw)
+                finally:
+                    if target != KEYBOARD:
+                        select(f.fileno(), KEYBOARD)
             return
         except (OSError, SystemExit):      # open_dev() exits via die()
             if not left:
@@ -1322,14 +1346,16 @@ def main():
         cmd_probe()
         return
 
-    # the logo is a second target on the same chip. It takes only the
-    # single-write modes, so past this check it shares the code below
+    # the logo is a second target on the same chip. Past this check it shares
+    # the code below. Only these effects: the others turn it off or stick
     logo = args[0] == "logo"
     if logo:
         args = args[1:]
-        if not (args[:1] == ["native"] or args in (["off"], ["theme"])
+        if not (args in (["off"], ["theme"], ["native", "breathe"],
+                         ["native", "neon"])
                 or len(args) == 1 and is_hexish(args[0])):
-            die("usage: kbrgb logo RRGGBB | off | theme | native <name> [C]")
+            die("usage: kbrgb logo RRGGBB | off | theme | native breathe | "
+                "native neon")
     target = LOGO if logo else KEYBOARD
 
     def save():
@@ -1360,8 +1386,9 @@ def main():
         else:
             color = theme_or_default()[0] if uses_color else (255, 0, 0)
         speed = 5 if period is None else int(period)
-        if not 0 <= speed <= 10:
-            die("for native effects -s is the EC speed byte, 0-10")
+        lo, hi = (1, 5) if logo else (0, 10)
+        if not lo <= speed <= hi:
+            die(f"for native effects -s is the EC speed byte, {lo}-{hi}")
         if not logo:
             stop_fx()
         write_packets([((ZONE_ALL, *color, max(1, min(100, brightness))),
