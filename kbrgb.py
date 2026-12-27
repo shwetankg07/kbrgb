@@ -1216,7 +1216,7 @@ def main():
         except OSError:
             die("nothing saved to restore")
 
-    brightness, period = 100, None
+    brightness, period = None, None
     for flag in ("-b", "-s"):
         while flag in args:  # last occurrence wins (preset + user override)
             i = args.index(flag)
@@ -1259,10 +1259,11 @@ def main():
         if restoring:
             return
         os.makedirs(os.path.dirname(STATE), exist_ok=True)
+        bri_val = 100 if brightness is None else brightness
         extra = (["-s", str(period)] if period else []) \
             + (["-r"] if reverse else [])
         with open(STATE, "w") as st:
-            st.write(" ".join(["-b", str(brightness)] + extra + args))
+            st.write(" ".join(["-b", str(bri_val)] + extra + args))
 
     # --- EC-native effects (single write, hardware animates) ---
     if args[0] == "native":
@@ -1287,7 +1288,8 @@ def main():
             die("for native effects -s is the EC speed byte, 0-10")
         stop_fx()
         with open_dev() as f:
-            send(f.fileno(), ZONE_ALL, *color, max(1, min(100, brightness)),
+            send(f.fileno(), ZONE_ALL, *color,
+                 max(1, min(100, 100 if brightness is None else brightness)),
                  mode=mode, speed=speed, direction=2 if reverse else 1)
         save()
         return
@@ -1323,7 +1325,7 @@ def main():
                 os.close(fd)
         stop_fx()
         save()
-        run_effect(effect, colors, period, brightness)
+        run_effect(effect, colors, period, 100 if brightness is None else brightness)
         return  # unreachable (daemon loops)
 
     # --- static modes ---
@@ -1342,14 +1344,14 @@ def main():
         if pargs is None:
             die("give colors, 'theme', an effect, a preset name, or 'off' "
                 "(see --help)")
-        extra = (["-b", str(brightness)] if brightness != 100 else []) \
+        extra = (["-b", str(brightness)] if brightness is not None else []) \
             + (["-s", str(period)] if period else []) \
             + (["-r"] if reverse else [])
         sys.argv = [sys.argv[0]] + pargs + extra
         return main()
 
     stop_fx()
-    bri = max(1, min(100, brightness))
+    bri = max(1, min(100, 100 if brightness is None else brightness))
     with open_dev() as f:
         if colors.count(colors[0]) == 4:
             send(f.fileno(), ZONE_ALL, *colors[0], bri)
