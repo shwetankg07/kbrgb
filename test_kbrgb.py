@@ -51,6 +51,7 @@ class EffectDeviceTest(unittest.TestCase):
                 with (
                     patch.object(sys, "argv", ["kbrgb", "storm"]),
                     patch.object(kbrgb, "STATE", state),
+                    patch.object(kbrgb, "THEME", Path(home) / "theme"),
                     patch.object(kbrgb, "find_dev", return_value=device),
                     patch("kbrgb.open", side_effect=open_file, create=True),
                     patch.object(kbrgb, "stop_fx") as stop_fx,
@@ -74,6 +75,7 @@ class EffectDeviceTest(unittest.TestCase):
                 with (
                     patch.object(sys, "argv", ["kbrgb", *args]),
                     patch.object(kbrgb, "STATE", state),
+                    patch.object(kbrgb, "THEME", Path(home) / "theme"),
                     patch.object(kbrgb, "LOGO_STATE", logo_state),
                     patch.object(kbrgb, "open_dev") as open_dev,
                     patch.object(kbrgb, "stop_fx"),
