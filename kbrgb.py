@@ -1434,6 +1434,8 @@ def main(_seen_presets=None):
                     "sudo usermod -aG input $USER (then log out and back in)")
             for fd in probe:
                 os.close(fd)
+        if not restoring:
+            open_dev().close()
         stop_fx()
         save()
         run_effect(effect, colors, period, brightness)

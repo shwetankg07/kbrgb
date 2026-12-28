@@ -31,3 +31,60 @@ class PresetBrightnessTest(unittest.TestCase):
                     kbrgb.main()
                 self.assertEqual(send.call_args.args[-1], expected)
                 self.assertEqual(state.read_text(), f"-b {expected} aaaaaa")
+
+
+class EffectDeviceTest(unittest.TestCase):
+    def test_effect_reports_device_unavailable_before_saving(self):
+        for device, error in [
+            (None, "keyboard controller not found"),
+            ("/dev/hidraw-test", "no access to /dev/hidraw-test"),
+        ]:
+            with self.subTest(device=device), TemporaryDirectory() as home:
+                state = Path(home) / "last"
+                state.write_text("aaaaaa")
+
+                def open_file(path, *args, **kwargs):
+                    if path == device:
+                        raise PermissionError(path)
+                    return open(path, *args, **kwargs)
+
+                with (
+                    patch.object(sys, "argv", ["kbrgb", "storm"]),
+                    patch.object(kbrgb, "STATE", state),
+                    patch.object(kbrgb, "find_dev", return_value=device),
+                    patch("kbrgb.open", side_effect=open_file, create=True),
+                    patch.object(kbrgb, "stop_fx") as stop_fx,
+                    patch.object(kbrgb, "run_effect") as run_effect,
+                ):
+                    with self.assertRaises(SystemExit) as raised:
+                        kbrgb.main()
+                self.assertIn(error, str(raised.exception.code))
+                stop_fx.assert_not_called()
+                run_effect.assert_not_called()
+                self.assertEqual(state.read_text(), "aaaaaa")
+
+    def test_effect_probes_device_unless_restoring(self):
+        for restoring in (False, True):
+            with self.subTest(restoring=restoring), TemporaryDirectory() as home:
+                state = Path(home) / "last"
+                logo_state = Path(home) / "logo"
+                if restoring:
+                    state.write_text("storm")
+                args = ["restore"] if restoring else ["storm"]
+                with (
+                    patch.object(sys, "argv", ["kbrgb", *args]),
+                    patch.object(kbrgb, "STATE", state),
+                    patch.object(kbrgb, "LOGO_STATE", logo_state),
+                    patch.object(kbrgb, "open_dev") as open_dev,
+                    patch.object(kbrgb, "stop_fx"),
+                    patch.object(kbrgb, "run_effect") as run_effect,
+                ):
+                    kbrgb.main()
+                run_effect.assert_called_once()
+                if restoring:
+                    open_dev.assert_not_called()
+                    self.assertEqual(state.read_text(), "storm")
+                else:
+                    open_dev.assert_called_once_with()
+                    open_dev.return_value.close.assert_called_once_with()
+                    self.assertEqual(state.read_text(), "-b 100 -s 1.0 storm")
