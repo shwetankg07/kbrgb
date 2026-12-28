@@ -1369,7 +1369,7 @@ def main(_seen_presets=None):
         if restoring:
             return
         os.makedirs(os.path.dirname(STATE), exist_ok=True)
-        extra = (["-s", str(period)] if period else []) \
+        extra = (["-s", str(period)] if period is not None else []) \
             + (["-r"] if reverse else [])
         with open(LOGO_STATE if logo else STATE, "w") as st:
             st.write(" ".join(["-b", str(brightness)] + extra + args))
@@ -1463,7 +1463,7 @@ def main(_seen_presets=None):
                 "(see --help)")
         seen.add(key)
         extra = (["-b", str(brightness)] if brightness != 100 else []) \
-            + (["-s", str(period)] if period else []) \
+            + (["-s", str(period)] if period is not None else []) \
             + (["-r"] if reverse else [])
         sys.argv = [sys.argv[0]] + pargs + extra
         return main(_seen_presets=seen)
