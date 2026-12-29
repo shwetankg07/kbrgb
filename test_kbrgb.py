@@ -2,6 +2,7 @@ import os
 import struct
 import sys
 import unittest
+from io import StringIO
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
@@ -131,6 +132,33 @@ class EffectDeviceTest(unittest.TestCase):
                     open_dev.assert_called_once_with()
                     open_dev.return_value.close.assert_called_once_with()
                     self.assertEqual(state.read_text(), "-b 100 -s 1.0 storm")
+
+
+class NetpulseTest(unittest.TestCase):
+    def test_interface_disappears(self):
+        def counters(name, rx, tx):
+            return f"{name}: {rx} 0 0 0 0 0 0 0 {tx} 0 0 0 0 0 0 0\n"
+
+        # Losing tun0 can lower either total while eth0 is still busy.
+        for rx, tx, expected in [
+            (1000, 1000, (0, 0)),
+            (1000, 0, (0, 40)),
+            (0, 1000, (30, 0)),
+        ]:
+            samples = [
+                StringIO("\n\n" + counters("eth0", 100, 200) + counters("tun0", rx, tx)),
+                StringIO("\n\n" + counters("eth0", 130, 240)),
+                StringIO("\n\n" + counters("eth0", 160, 280)),
+            ]
+            state = {}
+            with (
+                self.subTest(rx=rx, tx=tx),
+                patch("kbrgb.open", side_effect=samples, create=True),
+                patch("kbrgb.time.monotonic", side_effect=[1, 2, 3]),
+            ):
+                self.assertEqual(kbrgb._net_rates(state), (0, 0))
+                self.assertEqual(kbrgb._net_rates(state), expected)
+                self.assertEqual(kbrgb._net_rates(state), (30, 40))
 
 
 class ReactiveKeysTest(unittest.TestCase):

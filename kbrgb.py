@@ -1026,7 +1026,8 @@ def _net_rates(st):
             pass
         p_rx, p_tx, p_t = st.get("n_prev", (rx, tx, now))
         dt_ = max(1e-3, now - p_t)
-        st["rates"] = ((rx - p_rx) / dt_, (tx - p_tx) / dt_)
+        # An interface disappearing can make the aggregate counters drop.
+        st["rates"] = (max(0, rx - p_rx) / dt_, max(0, tx - p_tx) / dt_)
         st["n_prev"] = (rx, tx, now)
         st["n_read"] = now
     return st.get("rates", (0.0, 0.0))
