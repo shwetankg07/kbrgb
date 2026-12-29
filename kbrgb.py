@@ -135,7 +135,10 @@ UDEV_RULE = """\
 KERNEL=="hidraw*", SUBSYSTEMS=="hid", ATTRS{modalias}=="hid:b0018g*v00000CF2p00005130", MODE="0660", TAG+="uaccess"
 """
 
-THEME = os.path.expanduser("~/.config/omarchy/current/theme")
+# Omarchy 4 moved the active theme from the config directory to state.
+THEME = os.path.expanduser("~/.local/state/omarchy/current/theme")
+if not os.path.isdir(THEME):
+    THEME = os.path.expanduser("~/.config/omarchy/current/theme")
 STATE = os.path.expanduser("~/.local/state/kbrgb/last")
 LOGO_STATE = os.path.expanduser("~/.local/state/kbrgb/logo")
 PIDFILE = os.path.expanduser("~/.local/state/kbrgb/fx.pid")
