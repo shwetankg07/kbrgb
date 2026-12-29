@@ -1164,7 +1164,10 @@ def cmd_lid():
         if not closed():
             return
         sys.argv[1:] = ["pause"]
-        main()
+        try:
+            main()
+        except (Exception, SystemExit) as e:   # still restore when it opens
+            print(f"kbrgb: keyboard not turned dark: {e}", file=sys.stderr)
         while closed():
             time.sleep(0.5)
     sys.argv[1:] = ["restore"]     # lock is released: the daemon must not hold it
@@ -1405,6 +1408,8 @@ def main(_seen_presets=None):
         if not lo <= speed <= hi:
             die(f"for native effects -s is the EC speed byte, {lo}-{hi}")
         if not logo:
+            if not restoring:
+                open_dev().close()   # a missing device leaves the effect running
             stop_fx()
         write_packets([((ZONE_ALL, *color, max(1, min(100, brightness))),
                         dict(mode=mode, speed=speed,
@@ -1496,6 +1501,8 @@ def main(_seen_presets=None):
             "(see --help)")
 
     if not logo:
+        if not restoring:
+            open_dev().close()
         stop_fx()
     bri = max(1, min(100, brightness))
     if colors.count(colors[0]) == 4:

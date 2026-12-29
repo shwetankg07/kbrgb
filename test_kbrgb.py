@@ -95,11 +95,18 @@ class PauseTest(unittest.TestCase):
                         patch.object(kbrgb.glob, "glob", side_effect=[[lid], []]),
                         patch.object(kbrgb, "stop_fx") as stop,
                         patch.object(kbrgb, "write_packets") as write,
+                        patch("sys.stdout", new_callable=StringIO),
+                        patch("sys.stderr", new_callable=StringIO) as err,
                     ):
-                        with self.assertRaisesRegex(SystemExit, "no saved keyboard setting"):
+                        try:
                             kbrgb.main()
+                        except SystemExit as e:
+                            err.write(str(e))
+                        self.assertIn("no saved keyboard setting", err.getvalue())
                         stop.assert_not_called()
-                        write.assert_not_called()
+                        # lid still restores a saved logo when it opens
+                        for call in write.call_args_list:
+                            self.assertEqual(call.args[2], kbrgb.LOGO)
 
     def test_lid_reapplies_the_saved_color_after_opening(self):
         with TemporaryDirectory() as home:
@@ -112,6 +119,7 @@ class PauseTest(unittest.TestCase):
                 patch.object(kbrgb, "STATE", state),
                 patch.object(kbrgb, "LOGO_STATE", Path(home) / "logo"),
                 patch.object(kbrgb.glob, "glob", side_effect=[[lid], []]),
+                patch.object(kbrgb, "open_dev"),
                 patch.object(kbrgb, "stop_fx"),
                 patch.object(kbrgb, "write_packets") as write,
             ):
@@ -277,3 +285,55 @@ class ThemeFallbackTest(unittest.TestCase):
             (theme / "alacritty.toml").write_bytes(b"\xff\xfe")
             with patch.object(kbrgb, "THEME", theme):
                 self.assertEqual(kbrgb.theme_or_default(), kbrgb.FALLBACK_COLORS)
+
+
+class DeviceCheckTest(unittest.TestCase):
+    def run_main(self, args, saved=None):
+        """Run a command with no keyboard attached; was the effect stopped?"""
+        with TemporaryDirectory() as home:
+            state = Path(home) / "last"
+            if saved:
+                state.write_text(saved)
+            with (
+                patch.object(sys, "argv", ["kbrgb", *args]),
+                patch.object(kbrgb, "STATE", str(state)),
+                patch.object(kbrgb, "LOGO_STATE", str(Path(home) / "logo")),
+                patch.object(kbrgb, "find_dev", return_value=None),
+                patch.object(kbrgb.time, "sleep"),
+                patch.object(kbrgb, "stop_fx") as stop_fx,
+                self.assertRaises(SystemExit),
+            ):
+                kbrgb.main()
+        return stop_fx.called
+
+    def test_missing_device_keeps_the_running_effect(self):
+        for args in (["ff0000"], ["off"], ["native", "neon"]):
+            with self.subTest(args=args):
+                self.assertFalse(self.run_main(args))
+
+    def test_restore_still_stops_the_effect_first(self):
+        for saved in ("-b 100 ff0000", "-b 100 native neon"):
+            with self.subTest(saved=saved):
+                self.assertTrue(self.run_main(["restore"], saved))
+
+    def test_lid_restores_after_a_failed_pause(self):
+        with TemporaryDirectory() as home:
+            lid = Path(home) / "lid"
+            lid.write_text("state: closed\n")
+            calls = []
+
+            def fake_main():
+                calls.append(sys.argv[1:])
+                if calls == [["pause"]]:
+                    lid.write_text("state: open\n")
+                    sys.exit("kbrgb: no keyboard")
+
+            with (
+                patch.object(sys, "argv", ["kbrgb", "lid"]),
+                patch.object(kbrgb, "LID", str(lid)),
+                patch.object(kbrgb, "STATE", str(Path(home) / "last")),
+                patch.object(kbrgb, "main", fake_main),
+                patch("sys.stderr", new_callable=StringIO),
+            ):
+                kbrgb.cmd_lid()
+            self.assertEqual(calls, [["pause"], ["restore"]])
