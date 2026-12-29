@@ -368,7 +368,7 @@ def send(fd, mask, r, g, b, bri=100, mode=0x02, speed=0, direction=0,
     fcntl.ioctl(fd, HIDIOCSFEATURE_11, pkt)
 
 
-def select(fd, target):
+def select_target(fd, target):
     """Point the chip at a target. The keyboard works without this, so leave
     it on the keyboard: a running effect daemon never selects."""
     if target != KEYBOARD:
@@ -387,13 +387,13 @@ def write_packets(packets, tries=1, target=KEYBOARD):
         try:
             with open_dev() as f:
                 if target != KEYBOARD:
-                    select(f.fileno(), target)
+                    select_target(f.fileno(), target)
                 try:
                     for args, kw in packets:
                         send(f.fileno(), *args, target=target, **kw)
                 finally:
                     if target != KEYBOARD:
-                        select(f.fileno(), KEYBOARD)
+                        select_target(f.fileno(), KEYBOARD)
             return
         except (OSError, SystemExit):      # open_dev() exits via die()
             if not left:

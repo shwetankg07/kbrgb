@@ -1,3 +1,5 @@
+import os
+import struct
 import sys
 import unittest
 from pathlib import Path
@@ -90,3 +92,19 @@ class EffectDeviceTest(unittest.TestCase):
                     open_dev.assert_called_once_with()
                     open_dev.return_value.close.assert_called_once_with()
                     self.assertEqual(state.read_text(), "-b 100 -s 1.0 storm")
+
+
+class ReactiveKeysTest(unittest.TestCase):
+    def test_key_press_is_read(self):
+        # a pipe stands in for /dev/input/event*: one KEY_A press
+        r, w = os.pipe()
+        os.set_blocking(r, False)
+        os.write(w, struct.pack("QQHHi", 0, 0, 1, kbrgb.KEY_A, 1))
+        state = {}
+        try:
+            with patch.object(kbrgb, "open_keyboards", return_value={}):
+                kbrgb.drain_keys({r: "keyboard"}, state)
+        finally:
+            os.close(r)
+            os.close(w)
+        self.assertEqual([code for _, code in state["new"]], [kbrgb.KEY_A])
