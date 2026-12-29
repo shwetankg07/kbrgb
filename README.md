@@ -162,7 +162,8 @@ Other commands you'll actually use:
   logo stays lit with the lid closed. Needs a controller that lists a logo,
   kbrgb checks before writing
 - `kbrgb pause` goes dark but keeps the saved setting, so `kbrgb restore`
-  brings it back
+  brings it back. Without a saved keyboard setting, both pause and lid leave
+  the keyboard alone, even if you have saved a logo color
 - `kbrgb lid` pauses, waits for the lid to open, then restores. Without it the
   chip holds its last color through suspend. Bind it to lid close only; on
   omarchy, in `~/.config/hypr/bindings.lua`:

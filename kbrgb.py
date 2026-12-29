@@ -1468,6 +1468,15 @@ def main(_seen_presets=None):
         return  # unreachable (daemon loops)
 
     # --- static modes ---
+    if args == ["pause"]:
+        # We cannot read back the boot effect, and a saved logo cannot restore it.
+        try:
+            with open(STATE) as state:
+                saved = state.read().strip()
+        except (OSError, UnicodeError):
+            saved = ""
+        if not saved:
+            die("no saved keyboard setting to restore; leaving the keyboard unchanged")
     if args in (["off"], ["pause"]):
         colors = [(0, 0, 0)] * 4
         brightness = 1
