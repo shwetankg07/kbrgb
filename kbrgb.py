@@ -1405,6 +1405,23 @@ def main(_seen_presets=None):
         save()
         return
 
+    def try_preset():
+        preset_name = " ".join(args)
+        seen = set() if _seen_presets is None else _seen_presets
+        key = preset_name.casefold()
+        if key in seen:
+            die(f"preset loop detected involving {preset_name!r}")
+        pargs = preset_args(preset_name)
+        if pargs is None:
+            return False
+        seen.add(key)
+        extra = (["-b", str(brightness)] if brightness_override is not None else []) \
+            + (["-s", str(period)] if period is not None else []) \
+            + (["-r"] if reverse else [])
+        sys.argv = [sys.argv[0]] + pargs + extra
+        main(_seen_presets=seen)
+        return True
+
     # --- animated effects (daemonized) ---
     if args[0] in EFFECTS:
         effect, rest = args[0], args[1:]
@@ -1421,6 +1438,8 @@ def main(_seen_presets=None):
             FX_OPT["wpm"] = max(12.0, float(rest[0]))
             rest = rest[1:]
         if len(rest) > max_cols or not all(is_hexish(a) for a in rest):
+            if try_preset():
+                return
             die(f"{effect} takes up to {max_cols} hex color(s)")
         colors = [parse_hex(a) for a in rest]
         if not colors:
@@ -1455,21 +1474,10 @@ def main(_seen_presets=None):
         colors = [parse_hex(a) for a in args]
     else:
         # not a color or effect: try it as a preset name ("thunderstorm")
-        preset_name = " ".join(args)
-        seen = set() if _seen_presets is None else _seen_presets
-        key = preset_name.casefold()
-        if key in seen:
-            die(f"preset loop detected involving {preset_name!r}")
-        pargs = preset_args(preset_name)
-        if pargs is None:
-            die("give colors, 'theme', an effect, a preset name, or 'off' "
-                "(see --help)")
-        seen.add(key)
-        extra = (["-b", str(brightness)] if brightness_override is not None else []) \
-            + (["-s", str(period)] if period is not None else []) \
-            + (["-r"] if reverse else [])
-        sys.argv = [sys.argv[0]] + pargs + extra
-        return main(_seen_presets=seen)
+        if try_preset():
+            return
+        die("give colors, 'theme', an effect, a preset name, or 'off' "
+            "(see --help)")
 
     if not logo:
         stop_fx()
