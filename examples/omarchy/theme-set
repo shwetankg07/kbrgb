@@ -3,5 +3,5 @@
 # last-applied kbrgb setting was Theme Sync, so manual presets stick.
 if grep -q 'theme$' "$HOME/.local/state/kbrgb/last" 2>/dev/null; then
   KBRGB=$(command -v kbrgb) || KBRGB="$HOME/.local/bin/kbrgb"
-  "$KBRGB" theme || true
+  "$KBRGB" restore || true
 fi
