@@ -731,7 +731,7 @@ def _cpu_busy(st):
         try:
             parts = [int(x) for x in
                      open("/proc/stat").readline().split()[1:]]
-            idle, total = parts[3] + parts[4], sum(parts)
+            idle, total = parts[3] + parts[4], sum(parts[:8])
             p_idle, p_total = st.get("c_prev", (idle, total))
             st["c_prev"] = (idle, total)
             d_total = total - p_total
