@@ -436,11 +436,17 @@ def theme_colors():
     raw = {}
     if os.path.exists(toml_path):
         import tomllib
-        with open(toml_path, "rb") as f:
-            data = tomllib.load(f)
+        try:
+            with open(toml_path, "rb") as f:
+                data = tomllib.load(f)
+        except (OSError, ValueError) as exc:
+            die(f"cannot read theme colors from {toml_path}: {exc}")
         raw = {k: v for k, v in data.items() if isinstance(v, str)}
     elif os.path.exists(alac_path):
-        txt = open(alac_path).read()
+        try:
+            txt = open(alac_path).read()
+        except (OSError, ValueError) as exc:
+            die(f"cannot read theme colors from {alac_path}: {exc}")
         for i, key in enumerate(["blue", "red", "magenta", "green",
                                  "yellow", "cyan"], start=1):
             m = re.search(rf'^{key}\s*=\s*["\']#?([0-9a-fA-F]{{6}})',

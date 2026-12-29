@@ -147,3 +147,45 @@ class ReactiveKeysTest(unittest.TestCase):
             os.close(r)
             os.close(w)
         self.assertEqual([code for _, code in state["new"]], [kbrgb.KEY_A])
+
+class ThemeFallbackTest(unittest.TestCase):
+    def test_invalid_toml_falls_back_to_default_colors(self):
+        with TemporaryDirectory() as home:
+            theme = Path(home) / "theme"
+            theme.mkdir()
+            (theme / "colors.toml").write_text("accent = #7aa2f7\n")
+            with patch.object(kbrgb, "THEME", theme):
+                self.assertEqual(kbrgb.theme_or_default(), kbrgb.FALLBACK_COLORS)
+                with self.assertRaises(SystemExit) as caught:
+                    kbrgb.theme_colors()
+            self.assertIn("cannot read theme colors", str(caught.exception))
+
+    def test_invalid_utf8_falls_back_to_default_colors(self):
+        with TemporaryDirectory() as home:
+            theme = Path(home) / "theme"
+            theme.mkdir()
+            (theme / "colors.toml").write_bytes(b"\xff\xfe")
+            with patch.object(kbrgb, "THEME", theme):
+                self.assertEqual(kbrgb.theme_or_default(), kbrgb.FALLBACK_COLORS)
+
+    def test_unreadable_theme_falls_back_to_default_colors(self):
+        with TemporaryDirectory() as home:
+            theme = Path(home) / "theme"
+            theme.mkdir()
+            (theme / "colors.toml").write_text('accent = "#7aa2f7"\n')
+            with (
+                patch.object(kbrgb, "THEME", theme),
+                patch("builtins.open", side_effect=OSError("denied")),
+            ):
+                self.assertEqual(kbrgb.theme_or_default(), kbrgb.FALLBACK_COLORS)
+                with self.assertRaises(SystemExit) as caught:
+                    kbrgb.theme_colors()
+            self.assertIn("cannot read theme colors", str(caught.exception))
+
+    def test_broken_alacritty_file_falls_back_to_default_colors(self):
+        with TemporaryDirectory() as home:
+            theme = Path(home) / "theme"
+            theme.mkdir()
+            (theme / "alacritty.toml").write_bytes(b"\xff\xfe")
+            with patch.object(kbrgb, "THEME", theme):
+                self.assertEqual(kbrgb.theme_or_default(), kbrgb.FALLBACK_COLORS)
