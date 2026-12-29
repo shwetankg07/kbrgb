@@ -75,6 +75,54 @@ class PresetBrightnessTest(unittest.TestCase):
             run_effect.assert_called_once()
 
 
+class PauseTest(unittest.TestCase):
+    def test_pause_and_lid_need_a_saved_keyboard_setting(self):
+        for command in ("pause", "lid"):
+            for saved in (None, "  ", "logo only"):
+                with self.subTest(command=command, saved=saved), TemporaryDirectory() as home:
+                    state = Path(home) / "last"
+                    logo = Path(home) / "logo"
+                    lid = Path(home) / "lid"
+                    lid.write_text("state: closed")
+                    if saved == "logo only":
+                        logo.write_text("-b 100 aaaaaa")
+                    elif saved is not None:
+                        state.write_text(saved)
+                    with (
+                        patch.object(sys, "argv", ["kbrgb", command]),
+                        patch.object(kbrgb, "STATE", state),
+                        patch.object(kbrgb, "LOGO_STATE", logo),
+                        patch.object(kbrgb.glob, "glob", side_effect=[[lid], []]),
+                        patch.object(kbrgb, "stop_fx") as stop,
+                        patch.object(kbrgb, "write_packets") as write,
+                    ):
+                        with self.assertRaisesRegex(SystemExit, "no saved keyboard setting"):
+                            kbrgb.main()
+                        stop.assert_not_called()
+                        write.assert_not_called()
+
+    def test_lid_reapplies_the_saved_color_after_opening(self):
+        with TemporaryDirectory() as home:
+            state = Path(home) / "last"
+            state.write_text("-b 40 aabbcc")
+            lid = Path(home) / "lid"
+            lid.write_text("state: closed")
+            with (
+                patch.object(sys, "argv", ["kbrgb", "lid"]),
+                patch.object(kbrgb, "STATE", state),
+                patch.object(kbrgb, "LOGO_STATE", Path(home) / "logo"),
+                patch.object(kbrgb.glob, "glob", side_effect=[[lid], []]),
+                patch.object(kbrgb, "stop_fx"),
+                patch.object(kbrgb, "write_packets") as write,
+            ):
+                kbrgb.main()
+            self.assertEqual([call.args[0][0][0] for call in write.call_args_list], [
+                (kbrgb.ZONE_ALL, 0, 0, 0, 1),
+                (kbrgb.ZONE_ALL, 0xaa, 0xbb, 0xcc, 40),
+            ])
+            self.assertEqual(state.read_text(), "-b 40 aabbcc")
+
+
 class EffectDeviceTest(unittest.TestCase):
     def test_effect_reports_device_unavailable_before_saving(self):
         for device, error in [
