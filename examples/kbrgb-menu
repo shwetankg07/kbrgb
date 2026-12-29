@@ -5,6 +5,17 @@ set -uo pipefail
 KBRGB=$(command -v kbrgb) || KBRGB="$HOME/.local/bin/kbrgb"
 CONF="$HOME/.config/kbrgb/presets.conf"
 
+fail() {
+  printf '%s\n' "$1" >&2
+  if command -v notify-send >/dev/null; then
+    notify-send -u critical "Keyboard RGB" "$1"
+  fi
+  exit 1
+}
+
+command -v walker >/dev/null || fail "Install walker to open the keyboard preset menu."
+[[ -f "$CONF" && -r "$CONF" ]] || fail "Cannot read $CONF"
+
 mapfile -t names < <(grep -E '^[^#=]+=' "$CONF" | sed 's/ *=.*//')
 choice=$(printf '%s\n' "${names[@]}" | walker --dmenu --width 295 --minheight 1 --maxheight 630 -p "Keyboard RGB…") || exit 0
 [[ -z "$choice" ]] && exit 0
