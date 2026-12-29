@@ -34,6 +34,45 @@ class PresetBrightnessTest(unittest.TestCase):
                 self.assertEqual(send.call_args.args[-1], expected)
                 self.assertEqual(state.read_text(), f"-b {expected} aaaaaa")
 
+    def test_lowercase_preset_starting_with_effect_name(self):
+        with TemporaryDirectory() as home:
+            conf = Path(home) / ".config/kbrgb/presets.conf"
+            conf.parent.mkdir(parents=True)
+            conf.write_text("Ocean Fade = -b 40 00aaff\nGlitch = glitch\n")
+            state = Path(home) / "last"
+            with (
+                patch.dict("os.environ", HOME=home),
+                patch.object(sys, "argv", ["kbrgb", "ocean", "fade"]),
+                patch.object(kbrgb, "STATE", state),
+                patch.object(kbrgb, "stop_fx"),
+                patch.object(kbrgb, "open_dev"),
+                patch.object(kbrgb, "send") as send,
+            ):
+                kbrgb.main()
+            self.assertEqual(send.call_args.args[-1], 40)
+            self.assertEqual(state.read_text(), "-b 40 00aaff")
+
+            with (
+                patch.dict("os.environ", HOME=home),
+                patch.object(sys, "argv", ["kbrgb", "ocean", "nonexistent"]),
+                patch.object(kbrgb, "STATE", state),
+            ):
+                with self.assertRaises(SystemExit) as raised:
+                    kbrgb.main()
+            self.assertIn("ocean takes up to", str(raised.exception.code))
+
+            with (
+                patch.dict("os.environ", HOME=home),
+                patch.object(sys, "argv", ["kbrgb", "Glitch"]),
+                patch.object(kbrgb, "STATE", state),
+                patch.object(kbrgb, "THEME", Path(home) / "theme"),
+                patch.object(kbrgb, "stop_fx"),
+                patch.object(kbrgb, "open_dev"),
+                patch.object(kbrgb, "run_effect") as run_effect,
+            ):
+                kbrgb.main()
+            run_effect.assert_called_once()
+
 
 class EffectDeviceTest(unittest.TestCase):
     def test_effect_reports_device_unavailable_before_saving(self):
