@@ -229,3 +229,55 @@ class ThemeFallbackTest(unittest.TestCase):
             (theme / "alacritty.toml").write_bytes(b"\xff\xfe")
             with patch.object(kbrgb, "THEME", theme):
                 self.assertEqual(kbrgb.theme_or_default(), kbrgb.FALLBACK_COLORS)
+
+
+class DeviceCheckTest(unittest.TestCase):
+    def run_main(self, args, saved=None):
+        """Run a command with no keyboard attached; was the effect stopped?"""
+        with TemporaryDirectory() as home:
+            state = Path(home) / "last"
+            if saved:
+                state.write_text(saved)
+            with (
+                patch.object(sys, "argv", ["kbrgb", *args]),
+                patch.object(kbrgb, "STATE", str(state)),
+                patch.object(kbrgb, "LOGO_STATE", str(Path(home) / "logo")),
+                patch.object(kbrgb, "find_dev", return_value=None),
+                patch.object(kbrgb.time, "sleep"),
+                patch.object(kbrgb, "stop_fx") as stop_fx,
+                self.assertRaises(SystemExit),
+            ):
+                kbrgb.main()
+        return stop_fx.called
+
+    def test_missing_device_keeps_the_running_effect(self):
+        for args in (["ff0000"], ["off"], ["native", "neon"]):
+            with self.subTest(args=args):
+                self.assertFalse(self.run_main(args))
+
+    def test_restore_still_stops_the_effect_first(self):
+        for saved in ("-b 100 ff0000", "-b 100 native neon"):
+            with self.subTest(saved=saved):
+                self.assertTrue(self.run_main(["restore"], saved))
+
+    def test_lid_restores_after_a_failed_pause(self):
+        with TemporaryDirectory() as home:
+            lid = Path(home) / "lid"
+            lid.write_text("state: closed\n")
+            calls = []
+
+            def fake_main():
+                calls.append(sys.argv[1:])
+                if calls == [["pause"]]:
+                    lid.write_text("state: open\n")
+                    sys.exit("kbrgb: no keyboard")
+
+            with (
+                patch.object(sys, "argv", ["kbrgb", "lid"]),
+                patch.object(kbrgb, "LID", str(lid)),
+                patch.object(kbrgb, "STATE", str(Path(home) / "last")),
+                patch.object(kbrgb, "main", fake_main),
+                patch("sys.stderr", new_callable=StringIO),
+            ):
+                kbrgb.cmd_lid()
+            self.assertEqual(calls, [["pause"], ["restore"]])
