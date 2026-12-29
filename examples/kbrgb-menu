@@ -13,11 +13,17 @@ fail() {
   exit 1
 }
 
-command -v walker >/dev/null || fail "Install walker to open the keyboard preset menu."
+if ! command -v omarchy-menu-select >/dev/null && ! command -v walker >/dev/null; then
+  fail "Install omarchy-menu-select (Omarchy 4) or walker to open the keyboard preset menu."
+fi
 [[ -f "$CONF" && -r "$CONF" ]] || fail "Cannot read $CONF"
 
 mapfile -t names < <(grep -E '^[^#=]+=' "$CONF" | sed 's/ *=.*//')
-choice=$(printf '%s\n' "${names[@]}" | walker --dmenu --width 295 --minheight 1 --maxheight 630 -p "Keyboard RGB…") || exit 0
+if command -v omarchy-menu-select >/dev/null; then
+  choice=$(omarchy-menu-select "Keyboard RGB" "${names[@]}") || exit 0
+else
+  choice=$(printf '%s\n' "${names[@]}" | walker --dmenu --width 295 --minheight 1 --maxheight 630 -p "Keyboard RGB…") || exit 0
+fi
 [[ -z "$choice" ]] && exit 0
 
 args=$(awk -F' *= *' -v n="$choice" '$1 == n { print $2; exit }' "$CONF")
