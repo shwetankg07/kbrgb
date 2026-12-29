@@ -2,7 +2,7 @@
 # Walker picker for kbrgb presets (SUPER+SHIFT+K).
 set -uo pipefail
 
-KBRGB="$HOME/.local/bin/kbrgb"
+KBRGB=$(command -v kbrgb) || KBRGB="$HOME/.local/bin/kbrgb"
 CONF="$HOME/.config/kbrgb/presets.conf"
 
 mapfile -t names < <(grep -E '^[^#=]+=' "$CONF" | sed 's/ *=.*//')

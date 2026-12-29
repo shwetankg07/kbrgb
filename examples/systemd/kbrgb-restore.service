@@ -4,12 +4,13 @@
 # Install:  cp kbrgb-restore.service ~/.config/systemd/user/
 #           systemctl --user daemon-reload
 #           systemctl --user enable kbrgb-restore
+# For pipx, use ExecStart=%h/.local/bin/kbrgb restore instead.
 [Unit]
 Description=Restore keyboard RGB state
 
 [Service]
 Type=oneshot
-ExecStart=/usr/local/bin/kbrgb restore
+ExecStart=kbrgb restore
 
 [Install]
 WantedBy=default.target
