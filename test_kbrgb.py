@@ -133,6 +133,18 @@ class EffectDeviceTest(unittest.TestCase):
                     self.assertEqual(state.read_text(), "-b 100 -s 1.0 storm")
 
 
+class ProbeTest(unittest.TestCase):
+    def test_permission_denied_keeps_running_effect(self):
+        with (
+            patch.object(kbrgb, "find_dev", return_value="/dev/hidraw-test"),
+            patch("kbrgb.open", side_effect=PermissionError, create=True),
+            patch.object(kbrgb, "stop_fx") as stop_fx,
+            self.assertRaisesRegex(SystemExit, "install-udev"),
+        ):
+            kbrgb.cmd_probe()
+        stop_fx.assert_not_called()
+
+
 class ReactiveKeysTest(unittest.TestCase):
     def test_key_press_is_read(self):
         # a pipe stands in for /dev/input/event*: one KEY_A press

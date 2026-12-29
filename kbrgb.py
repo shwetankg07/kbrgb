@@ -303,8 +303,8 @@ def drain_keys(kbs, st):
         st["last_key"] = now
 
 
-def open_dev():
-    dev = find_dev()
+def open_dev(path=None):
+    dev = path or find_dev()
     if dev is None:
         die("ENEK5130 keyboard controller not found "
             "(check: grep -l ENEK5130 /sys/class/hidraw/*/device/uevent)")
@@ -1211,7 +1211,6 @@ def cmd_demo():
 def cmd_probe():
     """Guided diagnostic for testing new hardware. Produces a paste-ready
     report for a GitHub issue."""
-    stop_fx()
     path = find_dev()
     if path is None:
         print("RESULT: no ENEK5130 device — this tool does not apply to "
@@ -1229,10 +1228,11 @@ def cmd_probe():
         ans = input(f"[{len(answers) + 1}] {desc}\n    what you see> ").strip()
         answers.append((desc, ans))
 
-    print(f"kbrgb hardware probe — device {path}")
-    print("answer each question with what your keyboard actually shows.\n")
     try:
-        with open(path, "rb+", buffering=0) as f:
+        with open_dev(path) as f:
+            stop_fx()
+            print(f"kbrgb hardware probe — device {path}")
+            print("answer each question with what your keyboard actually shows.\n")
             fd = f.fileno()
 
             def dark():
