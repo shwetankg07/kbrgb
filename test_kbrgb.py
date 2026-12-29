@@ -1,4 +1,5 @@
 import os
+import runpy
 import struct
 import sys
 import unittest
@@ -245,6 +246,27 @@ class ReactiveKeysTest(unittest.TestCase):
         self.assertEqual([code for _, code in state["new"]], [kbrgb.KEY_A])
 
 class ThemeFallbackTest(unittest.TestCase):
+    def test_prefers_omarchy_state_theme_and_supports_older_versions(self):
+        for state, config in [(True, False), (True, True), (False, True), (False, False)]:
+            with self.subTest(state=state, config=config), TemporaryDirectory() as home:
+                current = Path(home) / ".local/state/omarchy/current/theme"
+                legacy = Path(home) / ".config/omarchy/current/theme"
+                if state:
+                    current.mkdir(parents=True)
+                    (current / "colors.toml").write_text('accent = "#ff0000"\n')
+                if config:
+                    legacy.mkdir(parents=True)
+                    (legacy / "colors.toml").write_text('accent = "#0000ff"\n')
+
+                # The CLI resolves THEME at import time.
+                with patch.dict(os.environ, HOME=home, USERPROFILE=home):
+                    cli = runpy.run_path(kbrgb.__file__)
+                if state or config:
+                    expected = (255, 0, 0) if state else (0, 0, 255)
+                    self.assertEqual(cli["theme_colors"]()[0], expected)
+                else:
+                    self.assertEqual(cli["theme_or_default"](), kbrgb.FALLBACK_COLORS)
+
     def test_invalid_toml_falls_back_to_default_colors(self):
         with TemporaryDirectory() as home:
             theme = Path(home) / "theme"
