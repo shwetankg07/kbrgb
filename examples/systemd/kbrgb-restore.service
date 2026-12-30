@@ -10,6 +10,7 @@ Description=Restore keyboard RGB state
 
 [Service]
 Type=oneshot
+RemainAfterExit=yes
 ExecStart=kbrgb restore
 
 [Install]
